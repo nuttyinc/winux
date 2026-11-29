@@ -255,10 +255,10 @@ class Winux(Gtk.Application):
 
     def optimize(self, body):
         self.intro(body, "Optimize", "Apply the Performance profile to reduce Wine logging and use GameMode when available.")
-        body.append(panel("Host tools", "\n".join(f"{name}  ·  {'Detected' if which(command) else 'Unavailable'}"
-                                                 for name, command in (("GameMode", "gamemoderun"),
-                                                                       ("Vulkan tools", "vulkaninfo"),
-                                                                       ("Winetricks", "winetricks"))))
+        tools = {"GameMode": "gamemoderun", "Vulkan tools": "vulkaninfo", "Winetricks": "winetricks"}
+        statuses = [f"{name}  ·  {'Detected' if which(command) else 'Unavailable'}"
+                    for name, command in tools.items()]
+        body.append(panel("Host tools", "\n".join(statuses)))
         bottles = core.list_bottles()
         if not bottles:
             body.append(panel("No bottles yet", "Create a bottle to tune its launch profile."))

@@ -21,6 +21,7 @@ jobs:
         run: |
           bash -n install.sh
           bash install.sh --help
+          /usr/bin/python3 -m compileall -q winux tests
           /usr/bin/python3 -m unittest discover -s tests -v
           /usr/bin/python3 -m winux --version
           timeout 30s xvfb-run -a dbus-run-session -- /usr/bin/python3 -m winux --check-ui
@@ -33,6 +34,21 @@ jobs:
               from winux import core
               bottle = core.new_bottle("System Wine smoke test", "system", "balanced")
               core.check_prefix(core.bottle_path(bottle) / "prefix")
+          PY
+      - name: Download and verify upstream Soda
+        if: github.ref == 'refs/heads/main'
+        run: |
+          timeout 180s /usr/bin/python3 - <<'PY'
+          import os
+          import subprocess
+          from tempfile import TemporaryDirectory
+          with TemporaryDirectory() as directory:
+              os.environ["XDG_DATA_HOME"] = directory
+              os.environ["XDG_STATE_HOME"] = directory
+              from winux import core
+              version = core.install_soda()
+              print(core.recharge())
+              subprocess.run([core.runner_binary(version, "wine"), "--version"], check=True)
           PY
       - name: Verify the per-user installer
         run: |
