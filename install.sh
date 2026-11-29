@@ -121,7 +121,7 @@ atomic_write(data / "applications/com.nuttyinc.Winux.desktop",
              "[Desktop Entry]\nType=Application\nName=Winux\n"
              "Comment=Run Windows apps and games on Linux\n"
              f"Exec={exec_quote(launcher, desktop=True)}\n"
-             "Icon=com.nuttyinc.Winux\nTerminal=false\nCategories=Utility;Game;\n")
+             "Icon=com.nuttyinc.Winux\nTerminal=false\nCategories=Utility;\n")
 units = config / "systemd/user"
 atomic_write(units / "winux-recharge.service",
              "[Unit]\nDescription=Winux Recharge catalog check\n"

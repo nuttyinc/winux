@@ -24,16 +24,22 @@ jobs:
           /usr/bin/python3 -m compileall -q winux tests
           /usr/bin/python3 -m unittest discover -s tests -v
           /usr/bin/python3 -m winux --version
-          timeout 30s xvfb-run -a dbus-run-session -- /usr/bin/python3 -m winux --check-ui
+          GTK_A11Y=none timeout 30s xvfb-run -a dbus-run-session -- /usr/bin/python3 -m winux --check-ui
           timeout 90s xvfb-run -a /usr/bin/python3 - <<'PY'
           import os
+          import subprocess
           from tempfile import TemporaryDirectory
           with TemporaryDirectory() as directory:
               os.environ["XDG_DATA_HOME"] = directory
               os.environ["XDG_STATE_HOME"] = directory
               from winux import core
               bottle = core.new_bottle("System Wine smoke test", "system", "balanced")
-              core.check_prefix(core.bottle_path(bottle) / "prefix")
+              prefix = core.bottle_path(bottle) / "prefix"
+              core.check_prefix(prefix)
+              env = core.command_env(bottle, prefix)
+              result = subprocess.check_output([env["WINE"], "cmd.exe", "/c", "echo Winux"], env=env)
+              assert result.strip() == b"Winux", result
+              subprocess.run([env["WINESERVER"], "-w"], env=env, check=True)
           PY
       - name: Download and verify upstream Soda
         if: github.ref == 'refs/heads/main'
@@ -61,6 +67,14 @@ jobs:
           bash install.sh
           test -f "$XDG_CONFIG_HOME/systemd/user/winux-recharge.timer"
           test "$(find "$XDG_DATA_HOME/winux/app" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 1
+      - name: Install the standalone pinned download
+        if: github.ref == 'refs/heads/main'
+        run: |
+          export HOME="$(mktemp -d)"
+          sed "s|refs/heads/main|$GITHUB_SHA|" install.sh > "$HOME/install.sh"
+          cd "$HOME"
+          bash install.sh
+          "$HOME/.local/bin/winux" --version
 
   pages:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -91,3 +105,22 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deploy
         uses: actions/deploy-pages@v4
+      - name: Verify the public site and standalone installer
+        env:
+          PAGE_URL: ${{ steps.deploy.outputs.page_url }}
+        run: |
+          download_dir=$(mktemp -d)
+          for attempt in {1..8}; do
+            if curl --fail --silent --show-error --location --max-time 15 "${PAGE_URL%/}/" -o "$download_dir/index.html" &&
+               curl --fail --silent --show-error --location --max-time 15 "${PAGE_URL%/}/install.sh" -o "$download_dir/install.sh" &&
+               cmp -s site/index.html "$download_dir/index.html" &&
+               cmp -s site/install.sh "$download_dir/install.sh"; then
+              break
+            fi
+            if [ "$attempt" -eq 8 ]; then
+              echo "GitHub Pages did not serve the expected site and installer."
+              exit 1
+            fi
+            sleep 8
+          done
+          bash -n "$download_dir/install.sh"
