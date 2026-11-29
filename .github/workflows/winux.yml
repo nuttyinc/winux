@@ -1,0 +1,77 @@
+name: Winux
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GTK and Linux test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-gi python3-yaml gir1.2-gtk-4.0 xvfb xauth dbus-x11 desktop-file-utils wine wine64
+      - name: Run desktop and runner checks
+        run: |
+          bash -n install.sh
+          bash install.sh --help
+          /usr/bin/python3 -m unittest discover -s tests -v
+          /usr/bin/python3 -m winux --version
+          timeout 30s xvfb-run -a dbus-run-session -- /usr/bin/python3 -m winux --check-ui
+          timeout 90s xvfb-run -a /usr/bin/python3 - <<'PY'
+          import os
+          from tempfile import TemporaryDirectory
+          with TemporaryDirectory() as directory:
+              os.environ["XDG_DATA_HOME"] = directory
+              os.environ["XDG_STATE_HOME"] = directory
+              from winux import core
+              bottle = core.new_bottle("System Wine smoke test", "system", "balanced")
+              core.check_prefix(core.bottle_path(bottle) / "prefix")
+          PY
+      - name: Verify the per-user installer
+        run: |
+          export HOME="$(mktemp -d)"
+          export XDG_DATA_HOME="$HOME/data with spaces"
+          export XDG_CONFIG_HOME="$HOME/config"
+          bash install.sh
+          "$HOME/.local/bin/winux" --version
+          desktop-file-validate "$XDG_DATA_HOME/applications/com.nuttyinc.Winux.desktop"
+          bash install.sh
+          test -f "$XDG_CONFIG_HOME/systemd/user/winux-recharge.timer"
+          test "$(find "$XDG_DATA_HOME/winux/app" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 1
+
+  pages:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: checks
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Pages configuration
+        uses: actions/configure-pages@v5
+      - name: Package site and installer
+        run: |
+          sed "s|refs/heads/main|$GITHUB_SHA|" install.sh > site/install.sh
+          bash -n site/install.sh
+          touch site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
